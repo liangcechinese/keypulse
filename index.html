@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>KeyPulse · 键盘输入检测</title>
+  <style>
+    :root {
+      --bg: #0c100f;
+      --panel: #141917;
+      --panel-2: #19201d;
+      --line: #28312d;
+      --line-soft: #202824;
+      --text: #f2f6f3;
+      --muted: #8c9a93;
+      --faint: #5f6d66;
+      --accent: #b9f57c;
+      --accent-dark: #23351b;
+      --cyan: #75dbc4;
+      --danger: #ff9e8d;
+      --radius: 18px;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      min-height: 100vh;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% -10%, rgba(117, 219, 196, 0.08), transparent 30%),
+        radial-gradient(circle at 90% 0%, rgba(185, 245, 124, 0.06), transparent 26%),
+        var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, select, textarea { font: inherit; }
+    button, select { color: inherit; }
+    button { -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .shell { width: min(1500px, calc(100% - 48px)); margin: 0 auto; }
+
+    header {
+      min-height: 88px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .brand { display: flex; align-items: center; gap: 13px; }
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #445249;
+      border-radius: 11px;
+      color: var(--accent);
+      background: linear-gradient(145deg, #252e29, #171d1a);
+      box-shadow: 0 4px 0 #080b0a, inset 0 1px 0 rgba(255,255,255,.07);
+      font: 700 20px var(--mono);
+    }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+    .brand p { margin: 4px 0 0; color: var(--muted); font-size: 10px; letter-spacing: .16em; }
+
+    .header-right { display: flex; align-items: center; gap: 18px; }
+    .privacy { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 7px; }
+    .privacy svg { color: var(--cyan); }
+    .live-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 1px solid #34462e;
+      border-radius: 999px;
+      background: rgba(185,245,124,.05);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px rgba(185,245,124,.08); }
+    .live-status.listening .live-dot { animation: pulse 2s infinite; }
+    .live-status.paused { color: var(--danger); border-color: #4c342f; background: rgba(255,158,141,.05); }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(185,245,124,0); } }
+
+    main { padding: 30px 0 24px; }
+    .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+    .eyebrow { margin: 0 0 9px; color: var(--accent); font: 600 10px var(--mono); letter-spacing: .18em; text-transform: uppercase; }
+    .intro h2 { margin: 0; font-size: clamp(25px, 3vw, 38px); letter-spacing: -.045em; font-weight: 680; }
+    .intro-copy { max-width: 400px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; text-align: right; }
+
+    .hero-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(330px, 1fr); gap: 16px; }
+    .card { border: 1px solid var(--line); border-radius: var(--radius); background: rgba(20,25,23,.94); overflow: hidden; }
+    .current-card { min-height: 194px; display: grid; grid-template-columns: 190px 1fr; position: relative; }
+    .key-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      background: linear-gradient(145deg, rgba(185,245,124,.055), transparent 70%);
+      border-right: 1px solid var(--line-soft);
+    }
+    .key-cap {
+      min-width: 104px;
+      max-width: 150px;
+      min-height: 92px;
+      padding: 12px 18px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #45534b;
+      border-radius: 16px;
+      background: linear-gradient(145deg, #2a342f, #1c2420);
+      box-shadow: 0 7px 0 #090d0b, 0 12px 25px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
+      color: var(--text);
+      font: 650 31px var(--mono);
+      text-align: center;
+      overflow-wrap: anywhere;
+      transition: transform .08s, box-shadow .08s, color .15s, border-color .15s;
+    }
+    .key-cap.small { font-size: 20px; }
+    .key-cap.pressed { transform: translateY(5px); box-shadow: 0 2px 0 #090d0b, inset 0 1px 0 rgba(255,255,255,.08); color: var(--accent); border-color: #779c57; }
+    .combo-label { min-height: 18px; color: var(--accent); font: 11px var(--mono); text-align: center; overflow-wrap: anywhere; }
+
+    .current-details { padding: 24px 26px; display: flex; flex-direction: column; justify-content: center; }
+    .section-kicker { margin: 0 0 15px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+    .detail-grid { display: grid; grid-template-columns: 1.25fr 1.5fr .8fr .8fr; gap: 18px; }
+    .detail-item { min-width: 0; }
+    .detail-item label { display: block; color: var(--faint); font-size: 10px; margin-bottom: 8px; }
+    .detail-item output { display: block; color: #dce5df; font: 13px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .current-foot { display: flex; gap: 14px; align-items: center; margin-top: 22px; color: var(--muted); font-size: 11px; }
+    .state-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 5px; background: #202823; color: #b5c0ba; }
+    .state-badge::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+    .stats-card { display: grid; grid-template-columns: repeat(2, 1fr); }
+    .stat { padding: 24px; display: flex; flex-direction: column; justify-content: center; min-height: 96px; }
+    .stat:nth-child(odd) { border-right: 1px solid var(--line-soft); }
+    .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line-soft); }
+    .stat-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+    .stat-icon { color: var(--faint); font: 12px var(--mono); }
+    .stat-value { margin-top: 7px; font: 600 29px var(--mono); letter-spacing: -.05em; }
+    .stat-value small { color: var(--faint); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+
+    .keyboard-card { margin-top: 16px; }
+    .card-header { min-height: 66px; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line-soft); }
+    .card-title { display: flex; align-items: center; gap: 10px; }
+    .card-title h3 { margin: 0; font-size: 13px; font-weight: 620; }
+    .card-title svg { color: var(--muted); }
+    .card-subtitle { color: var(--faint); font-size: 11px; }
+    .legend { display: flex; align-items: center; gap: 15px; color: var(--muted); font-size: 10px; }
+    .legend span { display: flex; align-items: center; gap: 6px; }
+    .legend i { width: 8px; height: 8px; border-radius: 2px; background: #29322d; border: 1px solid #3a463f; }
+    .legend .tested i { background: var(--accent-dark); border-color: #57753f; }
+    .legend .active i { background: var(--accent); border-color: var(--accent); }
+    .keyboard-scroll { overflow-x: auto; padding: 22px; scrollbar-width: thin; scrollbar-color: #3b4841 transparent; }
+    .keyboard {
+      min-width: 1080px;
+      display: grid;
+      grid-template-columns: repeat(92, minmax(0, 1fr));
+      grid-template-rows: 40px repeat(5, 50px);
+      gap: 6px;
+      user-select: none;
+    }
+    .key {
+      position: relative;
+      min-width: 0;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #354039;
+      border-radius: 7px;
+      background: linear-gradient(160deg, #242c28, #1b221f);
+      box-shadow: 0 3px 0 #090d0b, inset 0 1px 0 rgba(255,255,255,.04);
+      color: #b9c4bd;
+      font: 10px var(--mono);
+      text-align: center;
+      transition: background .1s, color .1s, border-color .1s, transform .08s, box-shadow .08s;
+    }
+    .key.function { color: #78867e; font-size: 9px; }
+    .key.tested { color: #d7efc0; border-color: #4e663e; background: linear-gradient(160deg, #293724, #1d281b); }
+    .key.tested::after { content: ""; position: absolute; top: 5px; right: 5px; width: 3px; height: 3px; border-radius: 50%; background: var(--accent); opacity: .65; }
+    .key.active { color: #15200e; border-color: var(--accent); background: var(--accent); box-shadow: 0 1px 0 #090d0b, 0 0 20px rgba(185,245,124,.13); transform: translateY(2px); }
+    .key.active::after { background: #15200e; }
+    .keyboard-footer { padding: 12px 20px 16px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+    .coverage { flex: 1; display: flex; align-items: center; gap: 12px; max-width: 440px; color: var(--muted); font-size: 10px; }
+    .progress-track { height: 4px; flex: 1; min-width: 60px; border-radius: 9px; background: #252e29; overflow: hidden; }
+    .progress-bar { width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s; }
+    .hint { margin: 0; color: var(--faint); font-size: 10px; text-align: right; }
+
+    .bottom-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, .75fr); gap: 16px; margin-top: 16px; align-items: start; }
+    .history-tools { display: flex; gap: 8px; align-items: center; }
+    select {
+      padding: 7px 28px 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #1b221f;
+      color: #b6c2ba;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .text-button { padding: 7px 9px; border: 0; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; border-radius: 7px; }
+    .text-button:hover { color: var(--text); background: #202723; }
+    .history-list { height: 330px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3b4841 transparent; }
+    .history-head, .history-row { display: grid; grid-template-columns: 52px 1.15fr 1.5fr .8fr 74px; gap: 12px; align-items: center; padding: 0 20px; }
+    .history-head { position: sticky; top: 0; z-index: 2; height: 34px; color: var(--faint); background: #171d1a; border-bottom: 1px solid var(--line-soft); font-size: 9px; letter-spacing: .06em; }
+    .history-row { min-height: 45px; border-bottom: 1px solid var(--line-soft); font: 11px var(--mono); }
+    .history-row:last-child { border-bottom: 0; }
+    .event-type { width: fit-content; padding: 3px 5px; border-radius: 4px; font-size: 9px; }
+    .event-type.down { color: var(--accent); background: rgba(185,245,124,.07); }
+    .event-type.up { color: #94a49a; background: rgba(148,164,154,.07); }
+    .event-key { color: #e0e8e3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .event-code { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .event-mod { color: var(--cyan); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .event-time { color: var(--faint); text-align: right; }
+    .empty-state { height: 100%; min-height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--faint); text-align: center; }
+    .empty-state .empty-key { width: 42px; height: 42px; display: grid; place-items: center; border: 1px dashed #3a4740; border-radius: 10px; font: 17px var(--mono); }
+    .empty-state p { margin: 0; font-size: 12px; }
+    .empty-state small { font-size: 10px; }
+
+    .side-stack { display: grid; gap: 16px; }
+    .typing-card .card-header { min-height: 58px; }
+    .typing-body { padding: 18px 20px 20px; }
+    .typing-body label { display: block; margin-bottom: 10px; color: var(--muted); font-size: 11px; }
+    textarea {
+      width: 100%;
+      height: 104px;
+      resize: vertical;
+      min-height: 72px;
+      max-height: 220px;
+      padding: 12px 14px;
+      border: 1px solid #313d36;
+      border-radius: 10px;
+      background: #101512;
+      color: var(--text);
+      caret-color: var(--accent);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    textarea::placeholder { color: #536158; }
+    .typing-meta { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--faint); font-size: 10px; }
+    .shortcut-list { padding: 8px 20px 16px; }
+    .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; color: var(--muted); font-size: 11px; }
+    kbd { padding: 3px 7px; border: 1px solid #354139; border-bottom-width: 2px; border-radius: 5px; background: #1e2621; color: #bec9c1; font: 10px var(--mono); }
+
+    .actions { display: flex; gap: 9px; }
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 36px;
+      padding: 8px 13px;
+      border: 1px solid #344038;
+      border-radius: 9px;
+      background: #1a211d;
+      color: #c2cdc5;
+      font-size: 11px;
+      font-weight: 550;
+      cursor: pointer;
+      transition: background .15s, border-color .15s, color .15s;
+    }
+    .button:hover { background: #232d27; border-color: #4b5b50; color: var(--text); }
+    .button.primary { background: var(--accent); border-color: var(--accent); color: #17210f; }
+    .button.primary:hover { background: #c8ff91; }
+    .button:disabled { opacity: .4; cursor: not-allowed; }
+    .button svg { width: 14px; height: 14px; }
+
+    footer { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid var(--line-soft); color: var(--faint); font-size: 10px; }
+    footer p { margin: 0; }
+    .toast { position: fixed; left: 50%; bottom: 28px; z-index: 20; transform: translate(-50%, 20px); padding: 11px 17px; border: 1px solid #46544b; border-radius: 10px; background: #222b26; box-shadow: 0 10px 35px rgba(0,0,0,.35); color: #e8eee9; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    @media (max-width: 1050px) {
+      .hero-grid { grid-template-columns: 1fr; }
+      .stats-card { grid-template-columns: repeat(4, 1fr); }
+      .stat { min-height: 92px; padding: 18px; }
+      .stat:nth-child(n) { border: 0; border-right: 1px solid var(--line-soft); }
+      .stat:last-child { border-right: 0; }
+      .stat-value { font-size: 24px; }
+      .bottom-grid { grid-template-columns: 1fr; }
+      .side-stack { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 720px) {
+      .shell { width: min(100% - 28px, 1500px); }
+      header { min-height: 76px; }
+      .privacy { display: none; }
+      .intro { align-items: flex-start; flex-direction: column; }
+      .intro-copy { text-align: left; }
+      main { padding-top: 24px; }
+      .current-card { grid-template-columns: 135px 1fr; }
+      .key-stage { padding: 18px 12px; }
+      .key-cap { min-width: 88px; min-height: 80px; font-size: 25px; }
+      .current-details { padding: 20px; }
+      .detail-grid { grid-template-columns: 1fr 1fr; row-gap: 16px; }
+      .current-foot { margin-top: 16px; flex-wrap: wrap; gap: 8px; }
+      .stats-card { grid-template-columns: repeat(2, 1fr); }
+      .stat:nth-child(n) { border: 0; }
+      .stat:nth-child(odd) { border-right: 1px solid var(--line-soft); }
+      .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line-soft); }
+      .legend { display: none; }
+      .keyboard-scroll { padding: 16px; }
+      .keyboard-footer { align-items: flex-start; flex-direction: column; }
+      .hint { text-align: left; }
+      .side-stack { grid-template-columns: 1fr; }
+      .history-head, .history-row { grid-template-columns: 46px 1fr 1.25fr 66px; padding: 0 14px; gap: 8px; }
+      .history-head span:nth-child(4), .history-row .event-mod { display: none; }
+      footer { align-items: flex-start; flex-direction: column; justify-content: center; padding: 20px 0; gap: 8px; }
+    }
+    @media (max-width: 480px) {
+      .brand p { display: none; }
+      .header-right { gap: 8px; }
+      .live-status { padding: 7px 9px; }
+      .current-card { grid-template-columns: 1fr; }
+      .key-stage { border-right: 0; border-bottom: 1px solid var(--line-soft); padding: 24px; }
+      .key-cap { min-width: 112px; }
+      .card-header { padding: 14px; }
+      .card-subtitle { display: none; }
+      .history-tools { gap: 3px; }
+      .actions { flex-wrap: wrap; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">K</div>
+        <div>
+          <h1>KeyPulse</h1>
+          <p>KEYBOARD DIAGNOSTICS</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="privacy">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          本地运行 · 数据不会上传
+        </span>
+        <span class="live-status listening" id="liveStatus"><span class="live-dot"></span><span id="liveText">监听中</span></span>
+      </div>
+    </header>
+
+    <main>
+      <div class="intro">
+        <div>
+          <p class="eyebrow">Press any key to begin</p>
+          <h2>每一次敲击，都清晰可见。</h2>
+        </div>
+        <p class="intro-copy">按下键盘上的任意按键，实时检查键位响应、事件键码与组合键状态。</p>
+      </div>
+
+      <section class="hero-grid" aria-label="实时按键信息">
+        <article class="card current-card">
+          <div class="key-stage">
+            <div class="key-cap" id="keyCap">—</div>
+            <div class="combo-label" id="comboLabel">等待输入</div>
+          </div>
+          <div class="current-details">
+            <p class="section-kicker">LAST KEY EVENT / 最近按键</p>
+            <div class="detail-grid">
+              <div class="detail-item"><label>event.key</label><output id="eventKey">—</output></div>
+              <div class="detail-item"><label>event.code</label><output id="eventCode">—</output></div>
+              <div class="detail-item"><label>keyCode</label><output id="keyCode">—</output></div>
+              <div class="detail-item"><label>location</label><output id="location">—</output></div>
+            </div>
+            <div class="current-foot">
+              <span class="state-badge" id="eventState">待机</span>
+              <span id="repeatState">尚未检测到按键</span>
+            </div>
+          </div>
+        </article>
+
+        <aside class="card stats-card" aria-label="测试统计">
+          <div class="stat">
+            <div class="stat-top"><span>击键次数</span><span class="stat-icon">01</span></div>
+            <div class="stat-value" id="pressCount">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-top"><span>独立键位</span><span class="stat-icon">02</span></div>
+            <div class="stat-value" id="uniqueCount">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-top"><span>当前按下</span><span class="stat-icon">03</span></div>
+            <div class="stat-value" id="activeCount">0</div>
+          </div>
+          <div class="stat">
+            <div class="stat-top"><span>长按重复</span><span class="stat-icon">04</span></div>
+            <div class="stat-value" id="repeatCount">0</div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="card keyboard-card" aria-labelledby="keyboardTitle">
+        <div class="card-header">
+          <div class="card-title">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg>
+            <h3 id="keyboardTitle">键位响应</h3>
+            <span class="card-subtitle">绿色描边表示已检测，亮起表示正在按下</span>
+          </div>
+          <div class="legend" aria-label="键位图例"><span><i></i>未检测</span><span class="tested"><i></i>已检测</span><span class="active"><i></i>按下中</span></div>
+        </div>
+        <div class="keyboard-scroll">
+          <div class="keyboard" id="keyboard" role="img" aria-label="虚拟键盘，实时显示按键状态"></div>
+        </div>
+        <div class="keyboard-footer">
+          <div class="coverage">
+            <span id="coverageText">已检测 0 / 104</span>
+            <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+          </div>
+          <p class="hint">小屏幕可横向滑动键盘 · Fn 与部分系统快捷键可能无法被浏览器捕获</p>
+        </div>
+      </section>
+
+      <section class="bottom-grid">
+        <article class="card" aria-labelledby="historyTitle">
+          <div class="card-header">
+            <div class="card-title"><h3 id="historyTitle">事件记录</h3><span class="card-subtitle" id="historyCount">0 条</span></div>
+            <div class="history-tools">
+              <select id="historyFilter" aria-label="筛选事件记录">
+                <option value="all">全部事件</option>
+                <option value="keydown">仅按下</option>
+                <option value="keyup">仅松开</option>
+              </select>
+              <button class="text-button" id="clearHistory" type="button">清空</button>
+            </div>
+          </div>
+          <div class="history-head" aria-hidden="true"><span>事件</span><span>按键</span><span>物理键码</span><span>组合键</span><span style="text-align:right">时间</span></div>
+          <div class="history-list" id="historyList" aria-live="polite">
+            <div class="empty-state"><div class="empty-key">↵</div><p>暂无按键事件</p><small>现在，按下任意键试试</small></div>
+          </div>
+        </article>
+
+        <div class="side-stack">
+          <article class="card typing-card" aria-labelledby="typingTitle">
+            <div class="card-header">
+              <div class="card-title"><h3 id="typingTitle">实际输入测试</h3></div>
+              <button class="text-button" id="clearTyping" type="button">清空文本</button>
+            </div>
+            <div class="typing-body">
+              <label for="typingArea">测试连续输入、退格、中文输入法与候选词上屏</label>
+              <textarea id="typingArea" placeholder="在这里输入一些文字…" spellcheck="false"></textarea>
+              <div class="typing-meta"><span id="compositionState">输入法：空闲</span><span id="characterCount">0 字符</span></div>
+            </div>
+          </article>
+
+          <article class="card" aria-labelledby="actionsTitle">
+            <div class="card-header"><div class="card-title"><h3 id="actionsTitle">测试控制</h3></div></div>
+            <div class="shortcut-list">
+              <div class="shortcut-row"><span>暂停后不再收集键盘事件</span><kbd>PAUSE</kbd></div>
+              <div class="shortcut-row"><span>导出的 CSV 不包含测试文本</span><kbd>CSV</kbd></div>
+              <div class="actions" style="padding-top:12px">
+                <button class="button" id="pauseButton" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span>暂停检测</span>
+                </button>
+                <button class="button" id="exportButton" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 16v4h14v-4"/></svg><span>导出记录</span>
+                </button>
+                <button class="button" id="resetButton" type="button"><span>重置测试</span></button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>KeyPulse · 标准 104 键布局，同时支持其他键码检测</p>
+      <p>提示：测试系统快捷键时，请注意浏览器或系统可能会优先响应。</p>
+    </footer>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const $ = (id) => document.getElementById(id);
+      const keyboard = $("keyboard");
+      const keyElements = new Map();
+      const activeKeys = new Set();
+      const testedKeys = new Set();
+      const eventLog = [];
+      let pressCount = 0;
+      let repeatCount = 0;
+      let isPaused = false;
+      let eventSequence = 0;
+      let toastTimer;
+
+      const keyDefinitions = [
+        { code: "Escape", label: "esc", row: 1, col: 1, width: 4, type: "function" },
+        ...["F1", "F2", "F3", "F4"].map((code, i) => ({ code, label: code.toLowerCase(), row: 1, col: 7 + i * 4, width: 4, type: "function" })),
+        ...["F5", "F6", "F7", "F8"].map((code, i) => ({ code, label: code.toLowerCase(), row: 1, col: 25 + i * 4, width: 4, type: "function" })),
+        ...["F9", "F10", "F11", "F12"].map((code, i) => ({ code, label: code.toLowerCase(), row: 1, col: 43 + i * 4, width: 4, type: "function" })),
+        { code: "PrintScreen", label: "prt sc", row: 1, col: 63, width: 4, type: "function" },
+        { code: "ScrollLock", label: "scr lk", row: 1, col: 67, width: 4, type: "function" },
+        { code: "Pause", label: "pause", row: 1, col: 71, width: 4, type: "function" }
+      ];
+
+      const rows = [
+        [
+          ["Backquote", "` ~", 4], ["Digit1", "1", 4], ["Digit2", "2", 4], ["Digit3", "3", 4], ["Digit4", "4", 4],
+          ["Digit5", "5", 4], ["Digit6", "6", 4], ["Digit7", "7", 4], ["Digit8", "8", 4], ["Digit9", "9", 4],
+          ["Digit0", "0", 4], ["Minus", "- _", 4], ["Equal", "= +", 4], ["Backspace", "backspace", 8]
+        ],
+        [
+          ["Tab", "tab", 6], ["KeyQ", "Q", 4], ["KeyW", "W", 4], ["KeyE", "E", 4], ["KeyR", "R", 4],
+          ["KeyT", "T", 4], ["KeyY", "Y", 4], ["KeyU", "U", 4], ["KeyI", "I", 4], ["KeyO", "O", 4],
+          ["KeyP", "P", 4], ["BracketLeft", "[ {", 4], ["BracketRight", "] }", 4], ["Backslash", "\\ |", 6]
+        ],
+        [
+          ["CapsLock", "caps lock", 7], ["KeyA", "A", 4], ["KeyS", "S", 4], ["KeyD", "D", 4], ["KeyF", "F", 4],
+          ["KeyG", "G", 4], ["KeyH", "H", 4], ["KeyJ", "J", 4], ["KeyK", "K", 4], ["KeyL", "L", 4],
+          ["Semicolon", "; :", 4], ["Quote", "' \"", 4], ["Enter", "enter", 9]
+        ],
+        [
+          ["ShiftLeft", "shift", 9], ["KeyZ", "Z", 4], ["KeyX", "X", 4], ["KeyC", "C", 4], ["KeyV", "V", 4],
+          ["KeyB", "B", 4], ["KeyN", "N", 4], ["KeyM", "M", 4], ["Comma", ", <", 4], ["Period", ". >", 4],
+          ["Slash", "/ ?", 4], ["ShiftRight", "shift", 11]
+        ],
+        [
+          ["ControlLeft", "ctrl", 5], ["MetaLeft", "win / cmd", 5], ["AltLeft", "alt", 5], ["Space", "space", 25],
+          ["AltRight", "alt", 5], ["MetaRight", "win / cmd", 5], ["ContextMenu", "menu", 5], ["ControlRight", "ctrl", 5]
+        ]
+      ];
+
+      rows.forEach((definitions, rowIndex) => {
+        let column = 1;
+        definitions.forEach(([code, label, width]) => {
+          keyDefinitions.push({ code, label, row: rowIndex + 2, col: column, width });
+          column += width;
+        });
+      });
+
+      const navigationDefinitions = [
+        ["Insert", "insert", 2, 63, 4], ["Home", "home", 2, 67, 4], ["PageUp", "pg up", 2, 71, 4],
+        ["Delete", "delete", 3, 63, 4], ["End", "end", 3, 67, 4], ["PageDown", "pg dn", 3, 71, 4],
+        ["ArrowUp", "↑", 5, 67, 4], ["ArrowLeft", "←", 6, 63, 4], ["ArrowDown", "↓", 6, 67, 4], ["ArrowRight", "→", 6, 71, 4]
+      ];
+      navigationDefinitions.forEach(([code, label, row, col, width]) => keyDefinitions.push({ code, label, row, col, width }));
+
+      const numpadDefinitions = [
+        ["NumLock", "num lk", 2, 77, 4, 1], ["NumpadDivide", "/", 2, 81, 4, 1], ["NumpadMultiply", "*", 2, 85, 4, 1], ["NumpadSubtract", "−", 2, 89, 4, 1],
+        ["Numpad7", "7", 3, 77, 4, 1], ["Numpad8", "8", 3, 81, 4, 1], ["Numpad9", "9", 3, 85, 4, 1], ["NumpadAdd", "+", 3, 89, 4, 2],
+        ["Numpad4", "4", 4, 77, 4, 1], ["Numpad5", "5", 4, 81, 4, 1], ["Numpad6", "6", 4, 85, 4, 1],
+        ["Numpad1", "1", 5, 77, 4, 1], ["Numpad2", "2", 5, 81, 4, 1], ["Numpad3", "3", 5, 85, 4, 1], ["NumpadEnter", "enter", 5, 89, 4, 2],
+        ["Numpad0", "0", 6, 77, 8, 1], ["NumpadDecimal", ".", 6, 85, 4, 1]
+      ];
+      numpadDefinitions.forEach(([code, label, row, col, width, height]) => keyDefinitions.push({ code, label, row, col, width, height }));
+
+      keyDefinitions.forEach((definition) => {
+        const key = document.createElement("div");
+        key.className = `key${definition.type === "function" ? " function" : ""}`;
+        key.textContent = definition.label;
+        key.dataset.code = definition.code;
+        key.style.gridColumn = `${definition.col} / span ${definition.width}`;
+        key.style.gridRow = `${definition.row} / span ${definition.height || 1}`;
+        keyboard.appendChild(key);
+        keyElements.set(definition.code, key);
+      });
+
+      const friendlyKeyNames = {
+        " ": "Space", "ArrowUp": "↑", "ArrowDown": "↓", "ArrowLeft": "←", "ArrowRight": "→",
+        "Control": "Ctrl", "Meta": "Cmd / Win", "AltGraph": "AltGr", "Escape": "Esc",
+        "CapsLock": "Caps Lock", "NumLock": "Num Lock", "ScrollLock": "Scroll Lock",
+        "PrintScreen": "Print Screen", "PageUp": "Page Up", "PageDown": "Page Down",
+        "Backspace": "Backspace", "Enter": "Enter", "Shift": "Shift", "Tab": "Tab",
+        "Delete": "Delete", "Insert": "Insert", "Home": "Home", "End": "End", "Pause": "Pause"
+      };
+
+      function displayKey(key) {
+        return friendlyKeyNames[key] || key || "Unidentified";
+      }
+
+      function getModifiers(event) {
+        const modifiers = [];
+        if (event.ctrlKey) modifiers.push("Ctrl");
+        if (event.metaKey) modifiers.push(navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Win");
+        if (event.altKey) modifiers.push("Alt");
+        if (event.shiftKey) modifiers.push("Shift");
+        return modifiers;
+      }
+
+      function getCombo(event) {
+        const modifiers = getModifiers(event);
+        const isModifier = ["Control", "Meta", "Alt", "AltGraph", "Shift"].includes(event.key);
+        if (!isModifier && event.key) modifiers.push(displayKey(event.key));
+        return modifiers.join(" + ") || "—";
+      }
+
+      function locationName(location) {
+        return ["标准键区", "左侧", "右侧", "数字键盘"][location] || `未知 (${location})`;
+      }
+
+      function timeNow() {
+        return new Date().toLocaleTimeString("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      }
+
+      function updateCurrent(event, type) {
+        const key = displayKey(event.key);
+        $("keyCap").textContent = key;
+        $("keyCap").classList.toggle("small", key.length > 7);
+        $("keyCap").classList.toggle("pressed", type === "keydown");
+        $("comboLabel").textContent = getCombo(event);
+        $("eventKey").textContent = event.key === " " ? '" "' : (event.key || "—");
+        $("eventKey").title = event.key || "";
+        $("eventCode").textContent = event.code || "—";
+        $("eventCode").title = event.code || "";
+        $("keyCode").textContent = event.keyCode ?? "—";
+        $("location").textContent = locationName(event.location);
+        $("location").title = locationName(event.location);
+        $("eventState").textContent = type === "keydown" ? (event.repeat ? "长按重复" : "按下") : "松开";
+        $("repeatState").textContent = `${event.code || "未知键码"} · ${locationName(event.location)}`;
+      }
+
+      function updateStats() {
+        $("pressCount").textContent = pressCount.toLocaleString("zh-CN");
+        $("uniqueCount").textContent = testedKeys.size.toLocaleString("zh-CN");
+        $("activeCount").textContent = activeKeys.size;
+        $("repeatCount").textContent = repeatCount.toLocaleString("zh-CN");
+        const layoutTested = [...keyElements.keys()].filter((code) => testedKeys.has(code)).length;
+        $("coverageText").textContent = `已检测 ${layoutTested} / ${keyElements.size}`;
+        $("progressBar").style.width = `${layoutTested / keyElements.size * 100}%`;
+        $("historyCount").textContent = `${eventLog.length} 条`;
+      }
+
+      function renderHistory() {
+        const filter = $("historyFilter").value;
+        const list = $("historyList");
+        list.replaceChildren();
+        const entries = eventLog.filter((entry) => filter === "all" || entry.type === filter).slice(-100).reverse();
+        if (!entries.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty-state";
+          const icon = document.createElement("div");
+          icon.className = "empty-key";
+          icon.textContent = "↵";
+          const text = document.createElement("p");
+          text.textContent = eventLog.length ? "当前筛选下没有记录" : "暂无按键事件";
+          const tip = document.createElement("small");
+          tip.textContent = eventLog.length ? "试试切换事件类型" : "现在，按下任意键试试";
+          empty.append(icon, text, tip);
+          list.appendChild(empty);
+          return;
+        }
+        const fragment = document.createDocumentFragment();
+        entries.forEach((entry) => {
+          const row = document.createElement("div");
+          row.className = "history-row";
+          const type = document.createElement("span");
+          type.className = `event-type ${entry.type === "keydown" ? "down" : "up"}`;
+          type.textContent = entry.type === "keydown" ? "DOWN" : "UP";
+          const key = document.createElement("span");
+          key.className = "event-key";
+          key.textContent = entry.key;
+          key.title = entry.key;
+          const code = document.createElement("span");
+          code.className = "event-code";
+          code.textContent = entry.code;
+          code.title = entry.code;
+          const combo = document.createElement("span");
+          combo.className = "event-mod";
+          combo.textContent = entry.combo;
+          combo.title = entry.combo;
+          const time = document.createElement("span");
+          time.className = "event-time";
+          time.textContent = entry.time;
+          row.append(type, key, code, combo, time);
+          fragment.appendChild(row);
+        });
+        list.appendChild(fragment);
+      }
+
+      function recordEvent(event, type) {
+        eventLog.push({
+          id: ++eventSequence,
+          type,
+          key: displayKey(event.key),
+          rawKey: event.key,
+          code: event.code || "Unidentified",
+          keyCode: event.keyCode,
+          location: event.location,
+          combo: getCombo(event),
+          repeat: event.repeat,
+          time: timeNow()
+        });
+        if (eventLog.length > 500) eventLog.shift();
+        renderHistory();
+      }
+
+      function handleKeyEvent(event, type) {
+        if (isPaused) return;
+        const code = event.code || `Key:${event.key}`;
+        const keyElement = keyElements.get(event.code);
+        if (type === "keydown") {
+          activeKeys.add(code);
+          testedKeys.add(code);
+          if (event.repeat) repeatCount += 1;
+          else pressCount += 1;
+          if (keyElement) keyElement.classList.add("active", "tested");
+        } else {
+          activeKeys.delete(code);
+          if (keyElement) keyElement.classList.remove("active");
+        }
+        updateCurrent(event, type);
+        recordEvent(event, type);
+        updateStats();
+      }
+
+      function releaseAllKeys() {
+        activeKeys.clear();
+        keyElements.forEach((element) => element.classList.remove("active"));
+        $("keyCap").classList.remove("pressed");
+        updateStats();
+      }
+
+      function clearHistory(showMessage = true) {
+        eventLog.length = 0;
+        renderHistory();
+        updateStats();
+        if (showMessage) showToast("事件记录已清空");
+      }
+
+      function resetTest() {
+        clearHistory(false);
+        releaseAllKeys();
+        testedKeys.clear();
+        pressCount = 0;
+        repeatCount = 0;
+        $("keyCap").textContent = "—";
+        $("keyCap").classList.remove("small", "pressed");
+        $("comboLabel").textContent = "等待输入";
+        ["eventKey", "eventCode", "keyCode", "location"].forEach((id) => { $(id).textContent = "—"; $(id).title = ""; });
+        $("eventState").textContent = "待机";
+        $("repeatState").textContent = "尚未检测到按键";
+        keyElements.forEach((element) => element.classList.remove("tested", "active"));
+        updateStats();
+        showToast("测试数据已重置");
+      }
+
+      function togglePause() {
+        isPaused = !isPaused;
+        releaseAllKeys();
+        $("liveStatus").classList.toggle("paused", isPaused);
+        $("liveStatus").classList.toggle("listening", !isPaused);
+        $("liveText").textContent = isPaused ? "已暂停" : "监听中";
+        $("pauseButton").querySelector("span").textContent = isPaused ? "继续检测" : "暂停检测";
+        $("pauseButton").setAttribute("aria-pressed", String(isPaused));
+        showToast(isPaused ? "检测已暂停" : "检测已继续");
+      }
+
+      function exportCsv() {
+        if (!eventLog.length) {
+          showToast("暂无记录可导出");
+          return;
+        }
+        const header = ["序号", "事件", "按键", "event.key", "event.code", "keyCode", "location", "组合键", "长按重复", "时间"];
+        const escapeCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+        const lines = eventLog.map((entry) => [
+          entry.id, entry.type, entry.key, entry.rawKey, entry.code, entry.keyCode,
+          locationName(entry.location), entry.combo, entry.repeat ? "是" : "否", entry.time
+        ].map(escapeCell).join(","));
+        const csv = "\uFEFF" + header.map(escapeCell).join(",") + "\r\n" + lines.join("\r\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        const date = new Date();
+        const pad = (value) => String(value).padStart(2, "0");
+        link.href = url;
+        link.download = `keypulse-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`已导出 ${eventLog.length} 条记录`);
+      }
+
+      function showToast(message) {
+        clearTimeout(toastTimer);
+        $("toast").textContent = message;
+        $("toast").classList.add("show");
+        toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2200);
+      }
+
+      window.addEventListener("keydown", (event) => handleKeyEvent(event, "keydown"));
+      window.addEventListener("keyup", (event) => handleKeyEvent(event, "keyup"));
+      window.addEventListener("blur", releaseAllKeys);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAllKeys(); });
+
+      $("historyFilter").addEventListener("change", renderHistory);
+      $("clearHistory").addEventListener("click", () => clearHistory());
+      $("resetButton").addEventListener("click", resetTest);
+      $("pauseButton").addEventListener("click", togglePause);
+      $("exportButton").addEventListener("click", exportCsv);
+      $("clearTyping").addEventListener("click", () => {
+        $("typingArea").value = "";
+        $("typingArea").dispatchEvent(new Event("input"));
+        $("typingArea").focus();
+      });
+      $("typingArea").addEventListener("input", (event) => {
+        $("characterCount").textContent = `${[...event.target.value].length} 字符`;
+      });
+      $("typingArea").addEventListener("compositionstart", () => { $("compositionState").textContent = "输入法：组字中"; });
+      $("typingArea").addEventListener("compositionend", () => { $("compositionState").textContent = "输入法：已上屏"; });
+
+      renderHistory();
+      updateStats();
+    })();
+  </script>
+</body>
+</html>
